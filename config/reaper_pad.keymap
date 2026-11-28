@@ -9,8 +9,8 @@
  *
  * PHONE MODE (Bluetooth device 2) - made for Android:
  *   1 Prev track   2 Play/Pause   3 Next track
- *   4 Back         5 Home         6 Last app
- *   7 Screenshot   8 Camera shutter (volume up)   9 Lock screen
+ *   4 Back (Esc)   5 Home (Win+Enter)   6 Last app (Alt+Tab)
+ *   7 Screenshot   8 Camera shutter (volume up)   9 Lock screen (sleep)
  *   knob turn = volume, knob press = mute
  *
  * Switching (press the keys together):
@@ -30,6 +30,10 @@
 #define BASE 0
 #define KNOB_HELD 1
 #define PHONE 2
+
+/* phone-mode keyboard codes (HID keyboard page):
+   0xE8 play/pause  0xEA previous  0xEB next  0x80 volume up  0x81 volume down  0x7F mute  0xF8 sleep (lock) */
+#define KB(usage) ZMK_HID_USAGE(HID_USAGE_KEY, usage)
 
 / {
     macros {
@@ -87,13 +91,15 @@
         };
 
         phone_layer {
+            /* Android ignored the "consumer" media codes, so phone mode uses plain keyboard codes
+               that Android understands (the same kind as Screenshot / Last app, which worked). */
             bindings = <
-                &kp C_PREV       &kp C_PP          &kp C_NEXT
-                &kp C_AC_BACK    &kp C_AC_HOME     &kp LA(TAB)
-                &kp PSCRN        &kp C_VOL_UP      &kp C_POWER
-                &kp C_MUTE
+                &kp KB(0xEA)     &kp KB(0xE8)      &kp KB(0xEB)
+                &kp ESC          &kp LG(RET)       &kp LA(TAB)
+                &kp PSCRN        &kp KB(0x80)      &kp KB(0xF8)
+                &kp KB(0x7F)
             >;
-            sensor-bindings = <&inc_dec_kp C_VOL_DN C_VOL_UP>;
+            sensor-bindings = <&inc_dec_kp KB(0x81) KB(0x80)>;
         };
     };
 };
