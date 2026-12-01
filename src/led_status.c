@@ -30,6 +30,8 @@
 #include <zmk/events/battery_state_changed.h>
 #include <zmk/events/usb_conn_state_changed.h>
 #include <zmk/events/position_state_changed.h>
+#include <zmk/events/activity_state_changed.h>
+#include <zmk/activity.h>
 #include <zmk/battery.h>
 #include <zmk/usb.h>
 #include <zmk/backlight.h>
@@ -152,6 +154,17 @@ static void hold_handler(struct k_work *work) {
 }
 
 static int led_status_listener(const zmk_event_t *eh) {
+    const struct zmk_activity_state_changed *act = as_zmk_activity_state_changed(eh);
+    if (act) {
+        if (act->state == ZMK_ACTIVITY_SLEEP) {
+            /* going to deep sleep: stop any pattern and switch the LED off */
+            k_work_cancel_delayable(&tick_work);
+            k_work_cancel_delayable(&eval_work);
+            current = PAT_NONE;
+            led_write(0);
+        }
+        return ZMK_EV_EVENT_BUBBLE;
+    }
     const struct zmk_position_state_changed *pos = as_zmk_position_state_changed(eh);
     if (pos) {
         if (pos->position == CONFIG_NOVA_KNOB_POSITION) {
@@ -172,6 +185,7 @@ ZMK_LISTENER(nova_led_status, led_status_listener);
 ZMK_SUBSCRIPTION(nova_led_status, zmk_battery_state_changed);
 ZMK_SUBSCRIPTION(nova_led_status, zmk_usb_conn_state_changed);
 ZMK_SUBSCRIPTION(nova_led_status, zmk_position_state_changed);
+ZMK_SUBSCRIPTION(nova_led_status, zmk_activity_state_changed);
 
 /* ---------------------------------------------------------------- app check after a new pairing */
 #if IS_ENABLED(CONFIG_NOVA_APP_CHECK_ON_PAIR) && DT_NODE_EXISTS(DT_NODELABEL(open_app))

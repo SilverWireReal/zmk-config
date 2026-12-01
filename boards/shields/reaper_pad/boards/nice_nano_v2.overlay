@@ -13,10 +13,11 @@
             psels = <NRF_PSEL(PWM_OUT0, 0, 13)>;
         };
     };
+    /* sleep: NO low-power-enable on purpose - that would leave P0.13 floating and the VCC switch
+       (and the LED) stays on. Without it the pin is held LOW while asleep = VCC off = LED off. */
     pwm0_sleep: pwm0_sleep {
         group1 {
             psels = <NRF_PSEL(PWM_OUT0, 0, 13)>;
-            low-power-enable;
         };
     };
 };
