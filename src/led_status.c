@@ -1,0 +1,179 @@
+/*
+ * Nova Pad - status LED patterns
+ *
+ *   on battery, battery low  -> quick blink every 2 s
+ *   plugged in, charging     -> slow "breathe" (fades brighter, then softer)
+ *   plugged in, full         -> steady (your normal brightness)
+ *   otherwise                -> your normal brightness (keys 4+5+6 on/off, 4+5 dimmer, 5+6 brighter)
+ *
+ *   hold the knob 10 s       -> LED flashes rapidly, then the pad restarts
+ *   firmware update combo    -> LED flashes rapidly, then the pad enters update mode
+ *
+ * The LED is driven by ZMK's backlight feature (PWM on the VCC switch pin). This file only
+ * takes over the LED while a pattern is running, then hands it back. It never changes the
+ * saved brightness, so nothing is written to flash while it animates.
+ *
+ * "Charging" means "USB power is connected and the battery is below NOVA_LED_FULL %" -
+ * the nano can't read its charger chip directly.
+ */
+
+#include <zephyr/kernel.h>
+#include <zephyr/device.h>
+#include <zephyr/drivers/led.h>
+#include <zephyr/logging/log.h>
+#include <zephyr/sys/reboot.h>
+
+#include <zmk/event_manager.h>
+#include <zmk/events/battery_state_changed.h>
+#include <zmk/events/usb_conn_state_changed.h>
+#include <zmk/events/position_state_changed.h>
+#include <zmk/battery.h>
+#include <zmk/usb.h>
+#include <zmk/backlight.h>
+
+LOG_MODULE_DECLARE(zmk, CONFIG_ZMK_LOG_LEVEL);
+
+static const struct device *const led_dev = DEVICE_DT_GET(DT_CHOSEN(zmk_backlight));
+
+enum pattern { PAT_NONE, PAT_LOW, PAT_CHARGING, PAT_ALERT };
+
+#define TICK_MS 20
+#define BREATHE_MS 3000 /* one full soft -> bright -> soft cycle */
+#define BREATHE_MIN 5   /* percent */
+#define BREATHE_MAX 100
+#define BLINK_PERIOD_MS 2000
+#define BLINK_ON_MS 150
+#define BLINK_BRT 100
+#define ALERT_FLASH_MS 60  /* rapid flash: 60 ms on, 60 ms off */
+#define ALERT_TIME_MS 1200 /* how long it flashes before restarting */
+
+static enum pattern current = PAT_NONE;
+static uint32_t phase_ms;
+static struct k_work_delayable tick_work;
+static struct k_work_delayable eval_work;
+static struct k_work_delayable hold_work;
+static int alert_reboot_type = -1; /* >= 0 while an alert is running: reboot with this type when done */
+
+static void led_write(uint8_t brt) {
+    if (device_is_ready(led_dev)) {
+        led_set_brightness(led_dev, 0, brt);
+    }
+}
+
+/* smooth 0..100..0 curve without floating point: triangle wave, then squared so the
+   dim end lingers a little (looks more natural to the eye) */
+static uint8_t breathe_level(uint32_t t) {
+    uint32_t half = BREATHE_MS / 2;
+    uint32_t x = t % BREATHE_MS;
+    uint32_t tri = (x < half) ? (x * 1000 / half) : ((BREATHE_MS - x) * 1000 / half); /* 0..1000 */
+    uint32_t curve = tri * tri / 1000;                                                 /* 0..1000 */
+    return BREATHE_MIN + (BREATHE_MAX - BREATHE_MIN) * curve / 1000;
+}
+
+static void tick_handler(struct k_work *work) {
+    switch (current) {
+    case PAT_CHARGING:
+        led_write(breathe_level(phase_ms));
+        break;
+    case PAT_LOW:
+        led_write((phase_ms % BLINK_PERIOD_MS) < BLINK_ON_MS ? BLINK_BRT : 0);
+        break;
+    case PAT_ALERT:
+        if (phase_ms >= ALERT_TIME_MS) {
+            led_write(0);
+            LOG_INF("restarting (type %d)", alert_reboot_type);
+            sys_reboot(alert_reboot_type);
+            return;
+        }
+        led_write(((phase_ms / ALERT_FLASH_MS) % 2) == 0 ? 100 : 0);
+        break;
+    default:
+        return;
+    }
+    phase_ms += TICK_MS;
+    k_work_reschedule(&tick_work, K_MSEC(TICK_MS));
+}
+
+static enum pattern pick_pattern(void) {
+    uint8_t soc = zmk_battery_state_of_charge();
+    bool usb = zmk_usb_is_powered();
+
+    if (usb) {
+        return (soc < CONFIG_NOVA_LED_FULL) ? PAT_CHARGING : PAT_NONE;
+    }
+    /* soc == 0 usually means "not measured yet" right after boot, so don't blink for that */
+    if (soc > 0 && soc <= CONFIG_NOVA_LED_LOW_BATTERY) {
+        return PAT_LOW;
+    }
+    return PAT_NONE;
+}
+
+static void eval_handler(struct k_work *work) {
+    if (current == PAT_ALERT) {
+        return; /* about to restart - nothing overrides the alert */
+    }
+    enum pattern next = pick_pattern();
+    if (next == current) {
+        return;
+    }
+    LOG_INF("status LED pattern %d -> %d", current, next);
+    current = next;
+    phase_ms = 0;
+
+    if (next == PAT_NONE) {
+        k_work_cancel_delayable(&tick_work);
+        /* hand the LED back to the normal brightness setting */
+        led_write(zmk_backlight_get_brt());
+    } else {
+        k_work_reschedule(&tick_work, K_NO_WAIT);
+    }
+}
+
+/* rapid flash, then reboot. type 0 = normal restart, RST_UF2 = firmware update mode */
+void nova_led_alert_then_reboot(int type) {
+    if (current == PAT_ALERT) {
+        return;
+    }
+    alert_reboot_type = type;
+    current = PAT_ALERT;
+    phase_ms = 0;
+    k_work_reschedule(&tick_work, K_NO_WAIT);
+}
+
+static void hold_handler(struct k_work *work) {
+    LOG_INF("knob held %d ms - restarting", CONFIG_NOVA_KNOB_HOLD_RESET_MS);
+    nova_led_alert_then_reboot(0);
+}
+
+static int led_status_listener(const zmk_event_t *eh) {
+    const struct zmk_position_state_changed *pos = as_zmk_position_state_changed(eh);
+    if (pos) {
+        if (pos->position == CONFIG_NOVA_KNOB_POSITION) {
+            if (pos->state) {
+                k_work_reschedule(&hold_work, K_MSEC(CONFIG_NOVA_KNOB_HOLD_RESET_MS));
+            } else {
+                k_work_cancel_delayable(&hold_work);
+            }
+        }
+        return ZMK_EV_EVENT_BUBBLE;
+    }
+    /* run outside the event handler; also gives the battery reading a moment to settle */
+    k_work_reschedule(&eval_work, K_MSEC(200));
+    return ZMK_EV_EVENT_BUBBLE;
+}
+
+ZMK_LISTENER(nova_led_status, led_status_listener);
+ZMK_SUBSCRIPTION(nova_led_status, zmk_battery_state_changed);
+ZMK_SUBSCRIPTION(nova_led_status, zmk_usb_conn_state_changed);
+ZMK_SUBSCRIPTION(nova_led_status, zmk_position_state_changed);
+
+static int led_status_init(void) {
+    k_work_init_delayable(&tick_work, tick_handler);
+    k_work_init_delayable(&eval_work, eval_handler);
+    k_work_init_delayable(&hold_work, hold_handler);
+    /* check once after boot, in case no event arrives for a while */
+    k_work_reschedule(&eval_work, K_SECONDS(3));
+    return 0;
+}
+
+SYS_INIT(led_status_init, APPLICATION, 99);

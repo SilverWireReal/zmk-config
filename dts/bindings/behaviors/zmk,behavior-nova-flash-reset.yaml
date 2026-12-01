@@ -1,0 +1,10 @@
+description: Flash the Nova Pad status LED rapidly, then restart (type 0) or enter firmware update mode (RST_UF2)
+
+compatible: "zmk,behavior-nova-flash-reset"
+
+include: zero_param.yaml
+
+properties:
+  type:
+    type: int
+    default: 0
