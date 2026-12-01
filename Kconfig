@@ -26,3 +26,15 @@ config NOVA_KNOB_HOLD_RESET_MS
     default 10000
 
 endif
+
+if NOVA_LED_STATUS
+
+config NOVA_APP_CHECK_ON_PAIR
+    bool "After a new Bluetooth pairing, open the app download page if the app isn't running"
+    default y
+
+config NOVA_APP_CHECK_DELAY_S
+    int "Seconds to wait after pairing before the check"
+    default 8
+
+endif

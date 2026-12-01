@@ -9,6 +9,9 @@
  *   hold the knob 10 s       -> LED flashes rapidly, then the pad restarts
  *   firmware update combo    -> LED flashes rapidly, then the pad enters update mode
  *
+ *   new pairing              -> after ~8 s, runs the keymap's &open_app check: if the Nova Pad app
+ *                               isn't running on that PC, its download page opens
+ *
  * The LED is driven by ZMK's backlight feature (PWM on the VCC switch pin). This file only
  * takes over the LED while a pattern is running, then hands it back. It never changes the
  * saved brightness, so nothing is written to flash while it animates.
@@ -30,6 +33,9 @@
 #include <zmk/battery.h>
 #include <zmk/usb.h>
 #include <zmk/backlight.h>
+#include <zmk/behavior.h>
+#include <zmk/behavior_queue.h>
+#include <zephyr/bluetooth/conn.h>
 
 LOG_MODULE_DECLARE(zmk, CONFIG_ZMK_LOG_LEVEL);
 
@@ -167,10 +173,45 @@ ZMK_SUBSCRIPTION(nova_led_status, zmk_battery_state_changed);
 ZMK_SUBSCRIPTION(nova_led_status, zmk_usb_conn_state_changed);
 ZMK_SUBSCRIPTION(nova_led_status, zmk_position_state_changed);
 
+/* ---------------------------------------------------------------- app check after a new pairing */
+#if IS_ENABLED(CONFIG_NOVA_APP_CHECK_ON_PAIR) && DT_NODE_EXISTS(DT_NODELABEL(open_app))
+static struct k_work_delayable app_check_work;
+
+static void app_check_handler(struct k_work *work) {
+    struct zmk_behavior_binding binding = {
+        .behavior_dev = DEVICE_DT_NAME(DT_NODELABEL(open_app)),
+    };
+    struct zmk_behavior_binding_event event = {
+        .layer = 0,
+        .position = INT32_MAX,
+        .timestamp = k_uptime_get(),
+    };
+    LOG_INF("new pairing - checking for the Nova Pad app");
+    zmk_behavior_queue_add(&event, binding, true, 0);
+    zmk_behavior_queue_add(&event, binding, false, 0);
+}
+
+static void on_pairing_complete(struct bt_conn *conn, bool bonded) {
+    if (bonded) {
+        /* give Windows time to finish setting the pad up as a keyboard */
+        k_work_reschedule(&app_check_work, K_SECONDS(CONFIG_NOVA_APP_CHECK_DELAY_S));
+    }
+}
+
+static struct bt_conn_auth_info_cb app_check_auth_cb = {
+    .pairing_complete = on_pairing_complete,
+};
+#define HAVE_APP_CHECK 1
+#endif
+
 static int led_status_init(void) {
     k_work_init_delayable(&tick_work, tick_handler);
     k_work_init_delayable(&eval_work, eval_handler);
     k_work_init_delayable(&hold_work, hold_handler);
+#ifdef HAVE_APP_CHECK
+    k_work_init_delayable(&app_check_work, app_check_handler);
+    bt_conn_auth_info_cb_register(&app_check_auth_cb);
+#endif
     /* check once after boot, in case no event arrives for a while */
     k_work_reschedule(&eval_work, K_SECONDS(3));
     return 0;
