@@ -1,0 +1,28 @@
+config NOVA_LED_STATUS
+    bool "Nova Pad status LED patterns (low-battery blink, charging breathe)"
+    depends on ZMK_BACKLIGHT && ZMK_BATTERY_REPORTING
+    default n
+
+if NOVA_LED_STATUS
+
+config NOVA_LED_LOW_BATTERY
+    int "Blink when the battery is at or below this percent (on battery power)"
+    default 15
+
+config NOVA_LED_FULL
+    int "While plugged in, stop breathing (steady light) at or above this percent"
+    default 98
+
+endif
+
+if NOVA_LED_STATUS
+
+config NOVA_KNOB_POSITION
+    int "Key position of the knob press (counting from 0)"
+    default 9
+
+config NOVA_KNOB_HOLD_RESET_MS
+    int "Hold the knob this long (ms) to restart the pad"
+    default 10000
+
+endif

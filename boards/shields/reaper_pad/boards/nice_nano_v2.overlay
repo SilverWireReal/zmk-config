@@ -1,0 +1,48 @@
+/*
+ * Status LED on the nice!nano's VCC pin.
+ * Only R1 + the status LED are on VCC, so instead of just switching VCC on/off
+ * (ZMK's "external power"), we drive the VCC switch pin (P0.13) with PWM.
+ * That gives a dimmable LED (ZMK backlight) plus the low-battery blink and
+ * charging "breathe" from src/led_status.c.
+ */
+#include <dt-bindings/led/led.h>
+
+&pinctrl {
+    pwm0_default: pwm0_default {
+        group1 {
+            psels = <NRF_PSEL(PWM_OUT0, 0, 13)>;
+        };
+    };
+    pwm0_sleep: pwm0_sleep {
+        group1 {
+            psels = <NRF_PSEL(PWM_OUT0, 0, 13)>;
+            low-power-enable;
+        };
+    };
+};
+
+&pwm0 {
+    status = "okay";
+    pinctrl-0 = <&pwm0_default>;
+    pinctrl-1 = <&pwm0_sleep>;
+    pinctrl-names = "default", "sleep";
+};
+
+/* the board's on/off VCC control uses the same pin - turn it off */
+&{/EXT_POWER} {
+    status = "disabled";
+};
+
+/ {
+    status_led: pwmleds {
+        compatible = "pwm-leds";
+        pwm_led_0 {
+            /* 5 ms period = 200 Hz, no visible flicker. P0.13 high = VCC on */
+            pwms = <&pwm0 0 PWM_MSEC(5) PWM_POLARITY_NORMAL>;
+        };
+    };
+
+    chosen {
+        zmk,backlight = &status_led;
+    };
+};

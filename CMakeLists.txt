@@ -1,0 +1,5 @@
+if(CONFIG_NOVA_LED_STATUS)
+  zephyr_library()
+  zephyr_library_sources(src/led_status.c src/behavior_flash_reset.c)
+  zephyr_library_include_directories(${CMAKE_SOURCE_DIR}/include)
+endif()
