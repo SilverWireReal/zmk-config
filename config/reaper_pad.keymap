@@ -1,26 +1,19 @@
 /*
- * Nova Pad - firmware for the Nova Pad companion app, plus a phone mode.
+ * Nova Pad - firmware for the Nova Pad companion app.
+ * One Bluetooth device at a time (no phone mode, no device slots to get mixed up).
  *
  * THE KNOB IS THE FUNCTION KEY. Everything "system" only works while you HOLD the knob,
- * so normal key presses can never switch devices, unpair, or start a firmware update by accident.
+ * so normal key presses can never unpair or start a firmware update by accident.
  *
- * PC MODE (Bluetooth device 1, or USB):
+ * NORMAL (Bluetooth or USB):
  *   keys 1-9    = F13-F21  (the app decides what they do)
  *   knob tap    = F22      (app: mute)
  *   knob turn   = volume up/down directly - works even without the app
  *
- * PHONE MODE (Bluetooth device 2) - made for Android:
- *   1 Prev track   2 Play/Pause   3 Next track
- *   4 Back (Esc)   5 Home (Win+Enter)   6 Last app (Alt+Tab)
- *   7 Screenshot   8 Camera shutter (volume up)   9 Lock screen (sleep)
- *   knob turn = volume, knob tap = mute
- *
- * HOLD THE KNOB +  (works in both modes)
+ * HOLD THE KNOB +
  *   turn                -> step through app loadouts (F23/F24)
  *   key 1-9             -> jump straight to app loadout 1-9 (F22 + F13-F21)
- *   keys 7 + 8          -> PC mode    (talk to Bluetooth device 1)
- *   keys 8 + 9          -> phone mode (talk to Bluetooth device 2)
- *   keys 1 + 2 + 3      -> forget the current Bluetooth pairing (to re-pair)
+ *   keys 1 + 2 + 3      -> forget the pairing (to pair with a different PC)
  *   keys 4 + 5 + 6      -> status LED on/off
  *   keys 4 + 5 / 5 + 6  -> status LED dimmer / brighter
  *   keys 1 + 3 + 7 + 9  -> firmware update mode (four corners) - LED flashes rapidly first
@@ -41,12 +34,7 @@
 
 /* FN must be the highest layer: combos only look at the top active layer */
 #define BASE 0
-#define PHONE 1
-#define FN 2
-
-/* phone-mode keyboard codes (HID keyboard page):
-   0xE8 play/pause  0xEA previous  0xEB next  0x80 volume up  0x81 volume down  0x7F mute  0xF8 sleep (lock) */
-#define KB(usage) ZMK_HID_USAGE(HID_USAGE_KEY, usage)
+#define FN 1
 
 / {
     behaviors {
@@ -59,7 +47,7 @@
     };
 
     macros {
-        /* knob press in PC mode: sends F22 to the app AND turns on the FN layer while held */
+        /* knob press: sends F22 to the app AND turns on the FN layer while held */
         knob_hold: knob_hold {
             compatible = "zmk,behavior-macro";
             #binding-cells = <0>;
@@ -68,24 +56,11 @@
                 , <&macro_pause_for_release>
                 , <&macro_release &mo FN &kp F22>;
         };
-        /* switch Bluetooth device and the matching key layout in one go */
-        go_pc: go_pc {
-            compatible = "zmk,behavior-macro";
-            #binding-cells = <0>;
-            bindings = <&bt BT_SEL 0 &to BASE>;
-        };
-        go_phone: go_phone {
-            compatible = "zmk,behavior-macro";
-            #binding-cells = <0>;
-            bindings = <&bt BT_SEL 1 &to PHONE>;
-        };
     };
 
     /* every combo is FN-only: they do nothing unless the knob is held */
     combos {
         compatible = "zmk,combos";
-        pc_mode    { layers = <FN>; timeout-ms = <60>; key-positions = <6 7>;     bindings = <&go_pc>; };
-        phone_mode { layers = <FN>; timeout-ms = <60>; key-positions = <7 8>;     bindings = <&go_phone>; };
         bt_clear   { layers = <FN>; timeout-ms = <80>; key-positions = <0 1 2>;   bindings = <&bt BT_CLR>; };
         flash      { layers = <FN>; timeout-ms = <80>; key-positions = <0 2 6 8>; bindings = <&flash_boot>; };
         led_toggle { layers = <FN>; timeout-ms = <60>; key-positions = <3 4 5>;   bindings = <&bl BL_TOG>; };
@@ -106,22 +81,8 @@
             sensor-bindings = <&inc_dec_kp C_VOL_DN C_VOL_UP>;
         };
 
-        phone_layer {
-            /* Android ignored the "consumer" media codes, so phone mode uses plain keyboard codes
-               that Android understands (the same kind as Screenshot / Last app, which worked).
-               Knob: tap = mute, hold = FN layer. */
-            bindings = <
-                &kp KB(0xEA)     &kp KB(0xE8)      &kp KB(0xEB)
-                &kp ESC          &kp LG(RET)       &kp LA(TAB)
-                &kp PSCRN        &kp KB(0x80)      &kp KB(0xF8)
-                &lt FN KB(0x7F)
-            >;
-            sensor-bindings = <&inc_dec_kp KB(0x81) KB(0x80)>;
-        };
-
         fn_layer {
-            /* single keys = app loadout jumps (the app sees F22 held + F13-F21).
-               Spelled out instead of &trans so phone keys can't fire while the knob is held. */
+            /* single keys = app loadout jumps (the app sees F22 held + F13-F21) */
             bindings = <
                 &kp F13   &kp F14   &kp F15
                 &kp F16   &kp F17   &kp F18
