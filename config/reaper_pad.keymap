@@ -53,12 +53,13 @@
         /* "Is the app here?" - first a secret code (Ctrl+Shift+Alt+F24). If the Nova Pad app is running it
            answers by swallowing everything that follows and showing its window. If it isn't, Windows ignores
            the code and the rest opens the download page: Win+R, the link, Enter.
-           Download link: https://github.com/SilverWireReal/zmk-config/releases/latest */
+           Download link: https://github.com/silverwirereal/zmk-config/releases/latest (all lowercase: GitHub links ignore case, and it avoids Shift) */
         open_app: open_app {
             compatible = "zmk,behavior-macro";
             #binding-cells = <0>;
-            wait-ms = <15>;
-            tap-ms = <15>;
+            /* typed slowly on purpose: too fast and Bluetooth drops a key-release, so a key sticks */
+            wait-ms = <35>;
+            tap-ms = <30>;
             /* note: &macro_wait_time sets the pause AFTER each following step */
             bindings
                 = <&macro_press &kp RCTRL &kp RSHIFT &kp RALT>
@@ -67,10 +68,10 @@
                 , <&macro_release &kp RALT &kp RSHIFT &kp RCTRL>
                 , <&macro_wait_time 900>
                 , <&macro_tap &kp LG(R)>
-                , <&macro_wait_time 15>
+                , <&macro_wait_time 35>
                 , <&macro_tap &kp H &kp T &kp T &kp P &kp S &kp COLON &kp SLASH &kp SLASH &kp G &kp I>
-                , <&macro_tap &kp T &kp H &kp U &kp B &kp DOT &kp C &kp O &kp M &kp SLASH &kp LS(S)>
-                , <&macro_tap &kp I &kp L &kp V &kp E &kp R &kp LS(W) &kp I &kp R &kp E &kp LS(R)>
+                , <&macro_tap &kp T &kp H &kp U &kp B &kp DOT &kp C &kp O &kp M &kp SLASH &kp S>
+                , <&macro_tap &kp I &kp L &kp V &kp E &kp R &kp W &kp I &kp R &kp E &kp R>
                 , <&macro_tap &kp E &kp A &kp L &kp SLASH &kp Z &kp M &kp K &kp MINUS &kp C &kp O>
                 , <&macro_tap &kp N &kp F &kp I &kp G &kp SLASH &kp R &kp E &kp L &kp E &kp A>
                 , <&macro_tap &kp S &kp E &kp S &kp SLASH &kp L &kp A &kp T &kp E &kp S &kp T>
