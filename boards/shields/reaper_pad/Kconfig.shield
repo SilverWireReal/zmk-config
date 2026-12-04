@@ -1,2 +1,7 @@
 config SHIELD_REAPER_PAD
     def_bool $(shields_list_contains,reaper_pad)
+
+# Same pad, for nice!nano CLONES (SuperMini / ProMicro nRF52840). Their VCC pin comes from a
+# regulator that can only be switched fully on/off, so the status LED isn't dimmable.
+config SHIELD_REAPER_PAD_CLONE
+    def_bool $(shields_list_contains,reaper_pad_clone)

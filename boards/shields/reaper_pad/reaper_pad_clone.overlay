@@ -1,0 +1,2 @@
+/* Clone version: same wiring as the real pad. (No PWM overlay - the LED uses the plain VCC on/off.) */
+#include "reaper_pad.overlay"

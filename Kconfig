@@ -1,9 +1,13 @@
 config NOVA_LED_STATUS
     bool "Nova Pad status LED patterns (low-battery blink, charging breathe)"
-    depends on ZMK_BACKLIGHT && ZMK_BATTERY_REPORTING
+    depends on (ZMK_BACKLIGHT || ZMK_EXT_POWER) && ZMK_BATTERY_REPORTING
     default n
 
 if NOVA_LED_STATUS
+
+config NOVA_LED_SWITCH
+    bool "LED can only be switched on/off (nice!nano clones) instead of dimmed"
+    default y if !ZMK_BACKLIGHT
 
 config NOVA_LED_LOW_BATTERY
     int "Blink when the battery is at or below this percent (on battery power)"

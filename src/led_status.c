@@ -12,7 +12,9 @@
  *   new pairing              -> after ~8 s, runs the keymap's &open_app check: if the Nova Pad app
  *                               isn't running on that PC, its download page opens
  *
- * The LED is driven by ZMK's backlight feature (PWM on the VCC switch pin). This file only
+ * Real nice!nano: the LED is driven by ZMK's backlight feature (PWM on the VCC switch pin).
+ * Clone boards (NOVA_LED_SWITCH): the LED can only be on/off; charging = slow blink instead of a fade.
+ * This file only
  * takes over the LED while a pattern is running, then hands it back. It never changes the
  * saved brightness, so nothing is written to flash while it animates.
  *
@@ -34,14 +36,26 @@
 #include <zmk/activity.h>
 #include <zmk/battery.h>
 #include <zmk/usb.h>
+#if !IS_ENABLED(CONFIG_NOVA_LED_SWITCH)
 #include <zmk/backlight.h>
+#endif
 #include <zmk/behavior.h>
 #include <zmk/behavior_queue.h>
 #include <zephyr/bluetooth/conn.h>
 
 LOG_MODULE_DECLARE(zmk, CONFIG_ZMK_LOG_LEVEL);
 
+#if IS_ENABLED(CONFIG_NOVA_LED_SWITCH)
+/* CLONE boards: the LED's power (VCC) can only be switched fully on or off. Patterns flip the
+   VCC control pin directly; "normal" means whatever the user picked with &ext_power. */
+#include <zephyr/drivers/gpio.h>
+#include <drivers/ext_power.h>
+#define EXT_NODE DT_COMPAT_GET_ANY_STATUS_OKAY(zmk_ext_power_generic)
+static const struct gpio_dt_spec vcc_pin = GPIO_DT_SPEC_GET(EXT_NODE, control_gpios);
+static const struct device *const ext_dev = DEVICE_DT_GET(EXT_NODE);
+#else
 static const struct device *const led_dev = DEVICE_DT_GET(DT_CHOSEN(zmk_backlight));
+#endif
 
 enum pattern { PAT_NONE, PAT_LOW, PAT_CHARGING, PAT_ALERT };
 
@@ -63,11 +77,27 @@ static struct k_work_delayable hold_work;
 static int alert_reboot_type = -1; /* >= 0 while an alert is running: reboot with this type when done */
 
 static void led_write(uint8_t brt) {
+#if IS_ENABLED(CONFIG_NOVA_LED_SWITCH)
+    if (gpio_is_ready_dt(&vcc_pin)) {
+        gpio_pin_set_dt(&vcc_pin, brt > 0);   /* no dimming: any brightness = on */
+    }
+#else
     if (device_is_ready(led_dev)) {
         led_set_brightness(led_dev, 0, brt);
     }
+#endif
 }
 
+/* the LED as the user set it (used when a pattern ends) */
+static uint8_t led_normal_level(void) {
+#if IS_ENABLED(CONFIG_NOVA_LED_SWITCH)
+    return (device_is_ready(ext_dev) && ext_power_get(ext_dev) > 0) ? 100 : 0;
+#else
+    return zmk_backlight_is_on() ? zmk_backlight_get_brt() : 0;
+#endif
+}
+
+#if !IS_ENABLED(CONFIG_NOVA_LED_SWITCH)
 /* smooth 0..100..0 curve without floating point: triangle wave, then squared so the
    dim end lingers a little (looks more natural to the eye) */
 static uint8_t breathe_level(uint32_t t) {
@@ -77,11 +107,16 @@ static uint8_t breathe_level(uint32_t t) {
     uint32_t curve = tri * tri / 1000;                                                 /* 0..1000 */
     return BREATHE_MIN + (BREATHE_MAX - BREATHE_MIN) * curve / 1000;
 }
+#endif
 
 static void tick_handler(struct k_work *work) {
     switch (current) {
     case PAT_CHARGING:
+#if IS_ENABLED(CONFIG_NOVA_LED_SWITCH)
+        led_write((phase_ms % 2000) < 1000 ? 100 : 0);     /* can't fade on a clone: slow blink */
+#else
         led_write(breathe_level(phase_ms));
+#endif
         break;
     case PAT_LOW:
         led_write((phase_ms % BLINK_PERIOD_MS) < BLINK_ON_MS ? BLINK_BRT : 0);
@@ -131,7 +166,7 @@ static void eval_handler(struct k_work *work) {
     if (next == PAT_NONE) {
         k_work_cancel_delayable(&tick_work);
         /* hand the LED back to the normal brightness setting */
-        led_write(zmk_backlight_get_brt());
+        led_write(led_normal_level());
     } else {
         k_work_reschedule(&tick_work, K_NO_WAIT);
     }
