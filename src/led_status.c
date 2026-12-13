@@ -27,6 +27,8 @@
 #include <zephyr/drivers/led.h>
 #include <zephyr/logging/log.h>
 #include <zephyr/sys/reboot.h>
+#include <zephyr/pm/device.h>
+#include <hal/nrf_gpio.h>
 
 #include <zmk/event_manager.h>
 #include <zmk/events/battery_state_changed.h>
@@ -188,6 +190,31 @@ static void hold_handler(struct k_work *work) {
     nova_led_alert_then_reboot(0);
 }
 
+/* Deep sleep keeps every pin exactly as it was left. Take the VCC switch pin (P0.13) away from
+   the PWM / ext-power driver, drive it LOW ourselves, and stop the power manager from touching that
+   driver again before sleep - otherwise the pin can end up floating, which the nice!nano's VCC
+   switch reads as ON (LED stays lit, at full brightness, while the pad sleeps). */
+#define VCC_PIN NRF_GPIO_PIN_MAP(0, 13)
+static void hold_vcc_off_for_sleep(void) {
+#if IS_ENABLED(CONFIG_NOVA_LED_SWITCH)
+    const struct device *drv = ext_dev;
+#else
+    const struct device *drv = DEVICE_DT_GET(DT_NODELABEL(pwm0));
+    NRF_PWM0->TASKS_STOP = 1;
+    NRF_PWM0->ENABLE = 0;
+#pragma push_macro("OUT")
+#undef OUT                                   /* ZMK's keys.h defines OUT as a keycode */
+    NRF_PWM0->PSEL.OUT[0] = 0xFFFFFFFFUL;    /* disconnect the PWM from the pin */
+#pragma pop_macro("OUT")
+#endif
+    nrf_gpio_cfg_output(VCC_PIN);
+    nrf_gpio_pin_clear(VCC_PIN);             /* LOW = VCC off = LED off */
+#if IS_ENABLED(CONFIG_PM_DEVICE)
+    pm_device_state_lock(drv);               /* sleep code: leave this one alone */
+#endif
+    LOG_INF("VCC held off for sleep");
+}
+
 static int led_status_listener(const zmk_event_t *eh) {
     const struct zmk_activity_state_changed *act = as_zmk_activity_state_changed(eh);
     if (act) {
@@ -197,6 +224,7 @@ static int led_status_listener(const zmk_event_t *eh) {
             k_work_cancel_delayable(&eval_work);
             current = PAT_NONE;
             led_write(0);
+            hold_vcc_off_for_sleep();
         }
         return ZMK_EV_EVENT_BUBBLE;
     }
